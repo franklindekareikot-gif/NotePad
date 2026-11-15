@@ -4,25 +4,28 @@
      Licensed under the Apache License, Version 2.0 (the "License");
      you may not use this file except in compliance with the License.
      You may obtain a copy of the License at
-  
+
           http://www.apache.org/licenses/LICENSE-2.0
-  
+
      Unless required by applicable law or agreed to in writing, software
      distributed under the License is distributed on an "AS IS" BASIS,
      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
      See the License for the specific language governing permissions and
      limitations under the License.
 -->
+<!-- 编辑器：白色纸张底色，18sp 正文，行距略放宽，配合 LinedEditText 的横线更易读 -->
 <view xmlns:android="http://schemas.android.com/apk/res/android"
     class="com.example.android.notepad.NoteEditor$LinedEditText"
     android:id="@+id/note"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/transparent"
-    android:padding="5dp"
+    android:background="@color/card_bg"
+    android:padding="18dp"
     android:scrollbars="vertical"
     android:fadingEdge="vertical"
     android:gravity="top"
-    android:textSize="22sp"
+    android:textSize="18sp"
+    android:lineSpacingExtra="8dp"
+    android:textColor="#20242B"
     android:capitalize="sentences"
 />

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主题色：用于强调色、状态栏 -->
+    <color name="primary">#1A6DB5</color>
+    <color name="primary_dark">#0F4C81</color>
+    <color name="accent">#1A6DB5</color>
+
+    <!-- 界面底色与卡片底色 -->
+    <color name="window_bg">#F2F4F7</color>
+    <color name="card_bg">#FFFFFF</color>
+
+    <!-- 次要文字（时间戳、空列表提示） -->
+    <color name="text_secondary">#8A8F98</color>
+</resources>

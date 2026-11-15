@@ -23,6 +23,16 @@
     <string name="title_edit">Edit: %1$s</string>
     <string name="title_notes_list">Notes</string>
 
+    <string name="search_hint">Search title or content</string>
+    <string name="empty_list">No notes</string>
+
+    <string name="menu_sort">Sort</string>
+    <string name="sort_modified">Last modified</string>
+    <string name="sort_created">Created time</string>
+    <string name="sort_title">Title</string>
+
+    <string name="menu_share">Share</string>
+
     <string name="menu_add">New note</string>
     <string name="menu_save">Save</string>
     <string name="menu_delete">Delete</string>

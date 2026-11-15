@@ -28,6 +28,8 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.ContextMenu;
 import android.view.Menu;
@@ -36,8 +38,14 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AdapterView;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.SimpleCursorAdapter;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 
 /**
@@ -61,10 +69,24 @@ public class NotesList extends ListActivity {
     private static final String[] PROJECTION = new String[] {
             NotePad.Notes._ID, // 0
             NotePad.Notes.COLUMN_NAME_TITLE, // 1
+            NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, // 2
     };
 
     /** The index of the title column */
     private static final int COLUMN_INDEX_TITLE = 1;
+
+    /** Formats the modification timestamp shown under each note title. */
+    private static final SimpleDateFormat TIMESTAMP_FORMAT =
+            new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
+
+    /** The adapter backing the list; kept as a field so search can swap its cursor. */
+    private SimpleCursorAdapter mAdapter;
+
+    /** 当前排序方式，由“排序”菜单修改。 */
+    private String mSortOrder = NotePad.Notes.DEFAULT_SORT_ORDER;
+
+    /** 搜索框里最后一次输入的关键字，切换排序时用它重新查询。 */
+    private String mKeyword = "";
 
     /**
      * onCreate is called when Android starts this Activity from scratch.
@@ -75,6 +97,9 @@ public class NotesList extends ListActivity {
 
         // The user does not need to hold down the key to use menu shortcuts.
         setDefaultKeyMode(DEFAULT_KEYS_SHORTCUT);
+
+        // Use the layout that contains the search box and the list.
+        setContentView(R.layout.notes_list);
 
         /* If no data is given in the Intent that started this Activity, then this Activity
          * was started when the intent filter matched a MAIN action. We should use the default
@@ -106,7 +131,7 @@ public class NotesList extends ListActivity {
             PROJECTION,                       // Return the note ID and title for each note.
             null,                             // No where clause, return all records.
             null,                             // No where clause, therefore no where column values.
-            NotePad.Notes.DEFAULT_SORT_ORDER  // Use the default sort order.
+            mSortOrder                        // 当前排序方式（见“排序”菜单）
         );
 
         /*
@@ -117,25 +142,97 @@ public class NotesList extends ListActivity {
          * value will appear in the ListView.
          */
 
-        // The names of the cursor columns to display in the view, initialized to the title column
-        String[] dataColumns = { NotePad.Notes.COLUMN_NAME_TITLE } ;
+        // 列表项显示两列：标题和最后修改时间。
+        String[] dataColumns = {
+                NotePad.Notes.COLUMN_NAME_TITLE,
+                NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE
+        };
 
-        // The view IDs that will display the cursor columns, initialized to the TextView in
-        // noteslist_item.xml
-        int[] viewIDs = { android.R.id.text1 };
+        // 与 noteslist_item.xml 中的控件一一对应：标题 -> text1，时间 -> timestamp。
+        int[] viewIDs = { android.R.id.text1, R.id.timestamp };
 
-        // Creates the backing adapter for the ListView.
-        SimpleCursorAdapter adapter
-            = new SimpleCursorAdapter(
-                      this,                             // The Context for the ListView
-                      R.layout.noteslist_item,          // Points to the XML for a list item
-                      cursor,                           // The cursor to get items from
-                      dataColumns,
-                      viewIDs
-              );
+        // 创建列表适配器，并保留为成员变量，供搜索时切换 Cursor。
+        mAdapter = new SimpleCursorAdapter(
+                this,                             // The Context for the ListView
+                R.layout.noteslist_item,          // Points to the XML for a list item
+                cursor,                           // The cursor to get items from
+                dataColumns,
+                viewIDs);
+
+        // 时间列是毫秒值，用 ViewBinder 格式化成 yyyy-MM-dd HH:mm 再显示。
+        mAdapter.setViewBinder(new SimpleCursorAdapter.ViewBinder() {
+            @Override
+            public boolean setViewValue(View view, Cursor cursor, int columnIndex) {
+                if (view.getId() != R.id.timestamp) {
+                    // 其他列交给 SimpleCursorAdapter 默认处理。
+                    return false;
+                }
+                long millis = cursor.getLong(columnIndex);
+                ((TextView) view).setText(TIMESTAMP_FORMAT.format(new Date(millis)));
+                return true;
+            }
+        });
 
         // Sets the ListView's adapter to be the cursor adapter that was just created.
-        setListAdapter(adapter);
+        setListAdapter(mAdapter);
+
+        // 输入即查：搜索框内容变化时重新查询。
+        EditText search = (EditText) findViewById(R.id.search);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                requery(s.toString());
+            }
+        });
+    }
+
+    /**
+     * 按关键字重新查询列表：标题或正文包含关键字即命中；关键字为空时显示全部。
+     */
+    private void requery(String keyword) {
+        String selection = null;
+        String[] selectionArgs = null;
+        String key = keyword == null ? "" : keyword.trim();
+        mKeyword = key;
+
+        if (key.length() > 0) {
+            selection = NotePad.Notes.COLUMN_NAME_TITLE + " LIKE ? OR "
+                    + NotePad.Notes.COLUMN_NAME_NOTE + " LIKE ?";
+            String pattern = "%" + key + "%";
+            selectionArgs = new String[] { pattern, pattern };
+        }
+
+        // 旧 Cursor 先解除 Activity 管理，随后由 changeCursor() 关闭。
+        Cursor old = mAdapter.getCursor();
+        if (old != null) {
+            stopManagingCursor(old);
+        }
+
+        Cursor cursor = getContentResolver().query(
+                getIntent().getData(),            // 沿用启动本页时传入的 URI
+                PROJECTION,
+                selection,
+                selectionArgs,
+                mSortOrder);
+
+        startManagingCursor(cursor);
+        mAdapter.changeCursor(cursor);
+    }
+
+    /**
+     * 切换排序方式并立即刷新列表，搜索关键字保持不变。
+     */
+    private void applySortOrder(String sortOrder) {
+        mSortOrder = sortOrder;
+        requery(mKeyword);
     }
 
     /**
@@ -186,6 +283,17 @@ public class NotesList extends ListActivity {
         } else {
             // If the clipboard is empty, disables the menu's Paste option.
             mPasteItem.setEnabled(false);
+        }
+
+        // 同步“排序”子菜单的勾选状态，与当前排序方式保持一致。
+        // 注意：这些菜单项在单选组里，setChecked(false) 会被当成“勾选该项”，
+        // 所以只对当前排序方式对应的项调用 setChecked(true)，其余由单选组自动取消。
+        if (mSortOrder.startsWith(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE)) {
+            menu.findItem(R.id.menu_sort_modified).setChecked(true);
+        } else if (mSortOrder.startsWith(NotePad.Notes.COLUMN_NAME_CREATE_DATE)) {
+            menu.findItem(R.id.menu_sort_created).setChecked(true);
+        } else {
+            menu.findItem(R.id.menu_sort_title).setChecked(true);
         }
 
         // Gets the number of notes currently being displayed.
@@ -278,6 +386,15 @@ public class NotesList extends ListActivity {
              * In effect, this starts the NoteEditor Activity in NotePad.
              */
             startActivity(new Intent(Intent.ACTION_PASTE, getIntent().getData()));
+            return true;
+        } else if (item.getItemId() == R.id.menu_sort_modified) {
+            applySortOrder(NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " DESC");
+            return true;
+        } else if (item.getItemId() == R.id.menu_sort_created) {
+            applySortOrder(NotePad.Notes.COLUMN_NAME_CREATE_DATE + " DESC");
+            return true;
+        } else if (item.getItemId() == R.id.menu_sort_title) {
+            applySortOrder(NotePad.Notes.COLUMN_NAME_TITLE + " COLLATE NOCASE ASC");
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -423,8 +540,48 @@ public class NotesList extends ListActivity {
 
             // Returns to the caller and skips further processing.
             return true;
+        } else if (id == R.id.context_share) {
+            // 把选中笔记的标题和正文交给系统分享面板
+            shareNote(noteUri);
+            return true;
         }
         return super.onContextItemSelected(item);
+    }
+
+    /**
+     * 读取一条笔记的标题和正文，通过 ACTION_SEND 交给系统分享面板（无需存储权限）。
+     */
+    private void shareNote(Uri noteUri) {
+        Cursor cursor = getContentResolver().query(noteUri,
+                new String[] {
+                        NotePad.Notes.COLUMN_NAME_TITLE,
+                        NotePad.Notes.COLUMN_NAME_NOTE
+                },
+                null, null, null);
+        if (cursor == null) {
+            return;
+        }
+        try {
+            if (!cursor.moveToFirst()) {
+                return;
+            }
+            String title = cursor.getString(0);
+            String body = cursor.getString(1);
+            if (title == null) {
+                title = "";
+            }
+            if (body == null) {
+                body = "";
+            }
+
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_SUBJECT, title);
+            share.putExtra(Intent.EXTRA_TEXT, title + "\n\n" + body);
+            startActivity(Intent.createChooser(share, getString(R.string.menu_share)));
+        } finally {
+            cursor.close();
+        }
     }
 
     /**
