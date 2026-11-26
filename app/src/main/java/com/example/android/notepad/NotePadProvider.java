@@ -63,7 +63,7 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
     /**
      * The database version
      */
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
 
     /**
      * A projection map used to select columns from the database
@@ -156,6 +156,11 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                 NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
                 NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE);
 
+        // Maps "done" to "done"
+        sNotesProjectionMap.put(
+                NotePad.Notes.COLUMN_NAME_DONE,
+                NotePad.Notes.COLUMN_NAME_DONE);
+
         /*
          * Creates an initializes a projection map for handling Live Folders
          */
@@ -196,29 +201,33 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
                    + NotePad.Notes.COLUMN_NAME_TITLE + " TEXT,"
                    + NotePad.Notes.COLUMN_NAME_NOTE + " TEXT,"
                    + NotePad.Notes.COLUMN_NAME_CREATE_DATE + " INTEGER,"
-                   + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER"
+                   + NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE + " INTEGER,"
+                   + NotePad.Notes.COLUMN_NAME_DONE + " INTEGER NOT NULL DEFAULT 0"
                    + ");");
        }
 
        /**
         *
-        * Demonstrates that the provider must consider what happens when the
-        * underlying datastore is changed. In this sample, the database is upgraded the database
-        * by destroying the existing data.
-        * A real application should upgrade the database in place.
+        * Upgrades the database in place when the schema changes so existing notes survive.
+        * Version 2 -> 3 only adds the completion-state column.
         */
        @Override
        public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
 
            // Logs that the database is being upgraded
            Log.w(TAG, "Upgrading database from version " + oldVersion + " to "
-                   + newVersion + ", which will destroy all old data");
+                   + newVersion);
 
-           // Kills the table and existing data
-           db.execSQL("DROP TABLE IF EXISTS notes");
-
-           // Recreates the database with a new version
-           onCreate(db);
+           if (oldVersion < 3) {
+               // 2 -> 3：只新增完成状态列，已有笔记全部保留并默认未完成
+               db.execSQL("ALTER TABLE " + NotePad.Notes.TABLE_NAME
+                       + " ADD COLUMN " + NotePad.Notes.COLUMN_NAME_DONE
+                       + " INTEGER NOT NULL DEFAULT 0");
+           } else {
+               // 未知版本没有迁移路径，兜底重建（正常升级不会走到这里）
+               db.execSQL("DROP TABLE IF EXISTS " + NotePad.Notes.TABLE_NAME);
+               onCreate(db);
+           }
        }
    }
 
@@ -538,6 +547,11 @@ public class NotePadProvider extends ContentProvider implements PipeDataWriter<C
         // If the values map doesn't contain note text, sets the value to an empty string.
         if (values.containsKey(NotePad.Notes.COLUMN_NAME_NOTE) == false) {
             values.put(NotePad.Notes.COLUMN_NAME_NOTE, "");
+        }
+
+        // 新笔记默认未完成。
+        if (values.containsKey(NotePad.Notes.COLUMN_NAME_DONE) == false) {
+            values.put(NotePad.Notes.COLUMN_NAME_DONE, 0);
         }
 
         // Opens the database object in "write" mode.

@@ -11,4 +11,7 @@
 
     <!-- 次要文字（时间戳、空列表提示） -->
     <color name="text_secondary">#8A8F98</color>
+
+    <!-- 列表标题主文字色 -->
+    <color name="text_primary">#20242B</color>
 </resources>

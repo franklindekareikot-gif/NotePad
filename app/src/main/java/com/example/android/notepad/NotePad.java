@@ -150,5 +150,11 @@ public final class NotePad {
          * <P>Type: INTEGER (long from System.curentTimeMillis())</P>
          */
         public static final String COLUMN_NAME_MODIFICATION_DATE = "modified";
+
+        /**
+         * Column name for the completion state of a note.
+         * <P>Type: INTEGER (0 = not done, 1 = done)</P>
+         */
+        public static final String COLUMN_NAME_DONE = "done";
     }
 }

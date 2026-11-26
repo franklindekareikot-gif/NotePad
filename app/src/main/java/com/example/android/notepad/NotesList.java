@@ -23,9 +23,11 @@ import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -38,12 +40,14 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.widget.AdapterView;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.SimpleCursorAdapter;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 
@@ -70,10 +74,16 @@ public class NotesList extends ListActivity {
             NotePad.Notes._ID, // 0
             NotePad.Notes.COLUMN_NAME_TITLE, // 1
             NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE, // 2
+            NotePad.Notes.COLUMN_NAME_DONE, // 3
     };
 
     /** The index of the title column */
     private static final int COLUMN_INDEX_TITLE = 1;
+
+    /** “显示”过滤：全部 / 未完成 / 已完成 */
+    private static final int SHOW_ALL = 0;
+    private static final int SHOW_INCOMPLETE = 1;
+    private static final int SHOW_COMPLETED = 2;
 
     /** Formats the modification timestamp shown under each note title. */
     private static final SimpleDateFormat TIMESTAMP_FORMAT =
@@ -85,8 +95,25 @@ public class NotesList extends ListActivity {
     /** 当前排序方式，由“排序”菜单修改。 */
     private String mSortOrder = NotePad.Notes.DEFAULT_SORT_ORDER;
 
-    /** 搜索框里最后一次输入的关键字，切换排序时用它重新查询。 */
+    /** 搜索框里最后一次输入的关键字，切换排序/过滤时用它重新查询。 */
     private String mKeyword = "";
+
+    /** 当前完成状态过滤，由“显示”菜单修改。 */
+    private int mShowDone = SHOW_ALL;
+
+    /** 勾选框点击：只写 done，不刷新 modified，避免条目跳位。 */
+    private final View.OnClickListener mToggleDone = new View.OnClickListener() {
+        @Override
+        public void onClick(View v) {
+            CheckBox checkBox = (CheckBox) v;
+            long id = (Long) checkBox.getTag();
+            ContentValues values = new ContentValues();
+            values.put(NotePad.Notes.COLUMN_NAME_DONE, checkBox.isChecked() ? 1 : 0);
+            getContentResolver().update(
+                    ContentUris.withAppendedId(getIntent().getData(), id),
+                    values, null, null);
+        }
+    };
 
     /**
      * onCreate is called when Android starts this Activity from scratch.
@@ -142,14 +169,15 @@ public class NotesList extends ListActivity {
          * value will appear in the ListView.
          */
 
-        // 列表项显示两列：标题和最后修改时间。
+        // 列表项显示三列：标题、最后修改时间、完成状态。
         String[] dataColumns = {
                 NotePad.Notes.COLUMN_NAME_TITLE,
-                NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE
+                NotePad.Notes.COLUMN_NAME_MODIFICATION_DATE,
+                NotePad.Notes.COLUMN_NAME_DONE
         };
 
-        // 与 noteslist_item.xml 中的控件一一对应：标题 -> text1，时间 -> timestamp。
-        int[] viewIDs = { android.R.id.text1, R.id.timestamp };
+        // 与 noteslist_item.xml 中的控件一一对应：标题 -> text1，时间 -> timestamp，勾选框 -> done。
+        int[] viewIDs = { android.R.id.text1, R.id.timestamp, R.id.done };
 
         // 创建列表适配器，并保留为成员变量，供搜索时切换 Cursor。
         mAdapter = new SimpleCursorAdapter(
@@ -159,17 +187,37 @@ public class NotesList extends ListActivity {
                 dataColumns,
                 viewIDs);
 
-        // 时间列是毫秒值，用 ViewBinder 格式化成 yyyy-MM-dd HH:mm 再显示。
+        // 时间列格式化成 yyyy-MM-dd HH:mm；完成状态控制勾选框与标题删除线。
         mAdapter.setViewBinder(new SimpleCursorAdapter.ViewBinder() {
             @Override
             public boolean setViewValue(View view, Cursor cursor, int columnIndex) {
-                if (view.getId() != R.id.timestamp) {
-                    // 其他列交给 SimpleCursorAdapter 默认处理。
-                    return false;
+                if (view.getId() == R.id.timestamp) {
+                    long millis = cursor.getLong(columnIndex);
+                    ((TextView) view).setText(TIMESTAMP_FORMAT.format(new Date(millis)));
+                    return true;
                 }
-                long millis = cursor.getLong(columnIndex);
-                ((TextView) view).setText(TIMESTAMP_FORMAT.format(new Date(millis)));
-                return true;
+                if (view.getId() == R.id.done) {
+                    CheckBox doneBox = (CheckBox) view;
+                    doneBox.setChecked(cursor.getInt(columnIndex) != 0);
+                    doneBox.setTag(cursor.getLong(
+                            cursor.getColumnIndexOrThrow(NotePad.Notes._ID)));
+                    doneBox.setOnClickListener(mToggleDone);
+                    return true;
+                }
+                if (view.getId() == android.R.id.text1) {
+                    TextView title = (TextView) view;
+                    boolean isDone = cursor.getInt(cursor.getColumnIndexOrThrow(
+                            NotePad.Notes.COLUMN_NAME_DONE)) != 0;
+                    title.setText(cursor.getString(columnIndex));
+                    title.setPaintFlags(isDone
+                            ? (title.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG)
+                            : (title.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG));
+                    title.setTextColor(getResources().getColor(
+                            isDone ? R.color.text_secondary : R.color.text_primary));
+                    return true;
+                }
+                // 其他列交给 SimpleCursorAdapter 默认处理。
+                return false;
             }
         });
 
@@ -198,16 +246,28 @@ public class NotesList extends ListActivity {
      * 按关键字重新查询列表：标题或正文包含关键字即命中；关键字为空时显示全部。
      */
     private void requery(String keyword) {
-        String selection = null;
-        String[] selectionArgs = null;
         String key = keyword == null ? "" : keyword.trim();
         mKeyword = key;
 
+        StringBuilder selection = new StringBuilder();
+        ArrayList<String> args = new ArrayList<String>();
+
         if (key.length() > 0) {
-            selection = NotePad.Notes.COLUMN_NAME_TITLE + " LIKE ? OR "
-                    + NotePad.Notes.COLUMN_NAME_NOTE + " LIKE ?";
+            // 括号必须有：OR 优先级低于 AND，不加会导致完成过滤失效。
+            selection.append("(")
+                    .append(NotePad.Notes.COLUMN_NAME_TITLE).append(" LIKE ? OR ")
+                    .append(NotePad.Notes.COLUMN_NAME_NOTE).append(" LIKE ?)");
             String pattern = "%" + key + "%";
-            selectionArgs = new String[] { pattern, pattern };
+            args.add(pattern);
+            args.add(pattern);
+        }
+
+        if (mShowDone != SHOW_ALL) {
+            if (selection.length() > 0) {
+                selection.append(" AND ");
+            }
+            selection.append(NotePad.Notes.COLUMN_NAME_DONE).append(" = ?");
+            args.add(mShowDone == SHOW_COMPLETED ? "1" : "0");
         }
 
         // 旧 Cursor 先解除 Activity 管理，随后由 changeCursor() 关闭。
@@ -219,8 +279,8 @@ public class NotesList extends ListActivity {
         Cursor cursor = getContentResolver().query(
                 getIntent().getData(),            // 沿用启动本页时传入的 URI
                 PROJECTION,
-                selection,
-                selectionArgs,
+                selection.length() == 0 ? null : selection.toString(),
+                args.isEmpty() ? null : args.toArray(new String[0]),
                 mSortOrder);
 
         startManagingCursor(cursor);
@@ -232,6 +292,14 @@ public class NotesList extends ListActivity {
      */
     private void applySortOrder(String sortOrder) {
         mSortOrder = sortOrder;
+        requery(mKeyword);
+    }
+
+    /**
+     * 切换完成状态过滤并立即刷新列表，关键字保持不变。
+     */
+    private void applyShowDone(int showDone) {
+        mShowDone = showDone;
         requery(mKeyword);
     }
 
@@ -294,6 +362,15 @@ public class NotesList extends ListActivity {
             menu.findItem(R.id.menu_sort_created).setChecked(true);
         } else {
             menu.findItem(R.id.menu_sort_title).setChecked(true);
+        }
+
+        // 同步“显示”子菜单的勾选状态，与当前完成状态过滤保持一致。
+        if (mShowDone == SHOW_INCOMPLETE) {
+            menu.findItem(R.id.menu_show_incomplete).setChecked(true);
+        } else if (mShowDone == SHOW_COMPLETED) {
+            menu.findItem(R.id.menu_show_completed).setChecked(true);
+        } else {
+            menu.findItem(R.id.menu_show_all).setChecked(true);
         }
 
         // Gets the number of notes currently being displayed.
@@ -395,6 +472,15 @@ public class NotesList extends ListActivity {
             return true;
         } else if (item.getItemId() == R.id.menu_sort_title) {
             applySortOrder(NotePad.Notes.COLUMN_NAME_TITLE + " COLLATE NOCASE ASC");
+            return true;
+        } else if (item.getItemId() == R.id.menu_show_all) {
+            applyShowDone(SHOW_ALL);
+            return true;
+        } else if (item.getItemId() == R.id.menu_show_incomplete) {
+            applyShowDone(SHOW_INCOMPLETE);
+            return true;
+        } else if (item.getItemId() == R.id.menu_show_completed) {
+            applyShowDone(SHOW_COMPLETED);
             return true;
         }
         return super.onOptionsItemSelected(item);

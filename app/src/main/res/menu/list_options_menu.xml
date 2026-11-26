@@ -28,4 +28,20 @@
             </group>
         </menu>
     </item>
+
+    <!-- 显示过滤：全部 / 未完成 / 已完成，单选打勾 -->
+    <item android:id="@+id/menu_show"
+          android:title="@string/menu_show"
+          android:alphabeticShortcut='f'>
+        <menu>
+            <group android:checkableBehavior="single">
+                <item android:id="@+id/menu_show_all"
+                      android:title="@string/show_all" />
+                <item android:id="@+id/menu_show_incomplete"
+                      android:title="@string/show_incomplete" />
+                <item android:id="@+id/menu_show_completed"
+                      android:title="@string/show_completed" />
+            </group>
+        </menu>
+    </item>
 </menu>

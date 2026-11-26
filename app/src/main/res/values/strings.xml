@@ -33,6 +33,11 @@
 
     <string name="menu_share">Share</string>
 
+    <string name="menu_show">Show</string>
+    <string name="show_all">All</string>
+    <string name="show_incomplete">Incomplete</string>
+    <string name="show_completed">Completed</string>
+
     <string name="menu_add">New note</string>
     <string name="menu_save">Save</string>
     <string name="menu_delete">Delete</string>
